@@ -1,0 +1,25 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft, Printer } from 'lucide-react'
+import { Link, useParams } from 'react-router-dom'
+import { api, day, fix, METHODS, nice, num, pct, WAYS, type FullStudy, type Method, type Way } from '../api'
+import { clear, err, lesson, named, times, verdict } from '../words'
+import { Curves, Families, Seats, signed } from '../parts/charts'
+import { Loading } from '../parts/ui'
+
+export default function Report() {
+  const { id = '' } = useParams(), [p, setP] = useState<FullStudy | null>(null), [error, setError] = useState('')
+  useEffect(() => { api.study(id).then((x) => { setP(x); document.title = `${x.name}, council report` }, (e: Error) => setError(e.message)) }, [id])
+  if (error || (p && !p.result)) return <p className="alert">{error || 'The study is not finished.'} <Link to={`/studies/${id}`}>Back</Link></p>
+  if (!p) return <Loading rows={6} />
+  const r = p.result!, v = verdict(r), n = r.chosen.members.length, name = named(r), g = r.change.all, WORD = { better: 'clearly better', worse: 'clearly worse', open: 'could be luck' }
+  return (
+    <div className="report"><div className="report-bar"><Link to={`/studies/${id}`} className="btn"><ArrowLeft size={17} />Back</Link><button type="button" className="btn main" onClick={() => window.print()}><Printer size={17} />Print or save as PDF</button></div>
+      <article><header><span className="brand"><img src="/logo.svg" width={30} height={30} alt="" /><span>ModelCouncil</span></span><span>{day(p.created)}</span></header><h1>{p.name}</h1><p className="lead">{v.title}. {v.text} {v.star}</p>
+        <section><h2>Setup</h2><p>Target “{nice(r.target)}”. {num(r.rows.train)} training rows, {num(r.rows.choose)} rows to decide, {num(r.rows.test)} test rows{r.by_time ? ', the newest ones' : ''}. Measure: {r.score}, where guessing gives {fix(r.base)}.</p></section>
+        <section><h2>The council</h2><Seats members={r.members} on={new Set(r.chosen.members)}><strong>{fix(r.chosen.score)}</strong><span>{r.score}, {n} members</span></Seats><Families r={r} /></section>
+        <section><h2>Members</h2><div className="table-box"><table className="list"><thead><tr><th scope="col">Member</th><th scope="col" className="r">{r.score}</th><th scope="col" className="r">{r.loss}</th><th scope="col">Closest twin</th><th scope="col" className="r">Similarity</th><th scope="col">Council</th></tr></thead><tbody>{[...r.members].sort((a, b) => b.score - a.score).map((m) => <tr key={m.id}><th scope="row">{m.name}</th><td className="r">{fix(m.score)}</td><td className="r">{err(m.loss)}</td><td>{name(m.twin)}</td><td className="r">{num(m.twin_corr, 3)}</td><td>{m.in ? 'stays' : ''}</td></tr>)}</tbody></table></div><p>The errors of two members have a correlation of {num(r.everyone.corr, 2)} on average.</p></section>
+        <section><h2>Removing members</h2><Curves back height={310} lines={[...(['value', 'twins', 'weakest'] as Method[]).map((k, i) => ({ id: k, name: METHODS[k].name, tone: i, pts: r.steps[k].map((q) => ({ x: q.size, y: q.score })) })), { id: 'luck', name: 'Random', tone: 3, dots: false, pts: r.luck.map((q) => ({ x: q.size, y: q.score })) }]} now={n} nowText="recommended" xName="Members" yText={fix} steps={[1, 5, 10, 15, 20]} /><p>{r.score} on the test. Order used: {METHODS[r.chosen.method].name.toLowerCase()}.</p></section>
+        <section><h2>Performance change</h2><div className="table-box"><table className="list"><thead><tr><th scope="col">Who predicts</th><th scope="col" className="r">{r.score}</th><th scope="col" className="r">{r.loss}</th><th scope="col" className="r">ms per 1,000 rows</th></tr></thead><tbody><tr><th scope="row">Everyone</th><td className="r">{fix(r.everyone.score)}</td><td className="r">{err(r.everyone.loss)}</td><td className="r">{num(r.everyone.ms, 1)}</td></tr><tr><th scope="row">The council</th><td className="r">{fix(r.chosen.score)}</td><td className="r">{err(r.chosen.loss)}</td><td className="r">{num(r.chosen.ms, 1)}</td></tr><tr><th scope="row">{name(r.star.id)} alone</th><td className="r">{fix(r.star.score)}</td><td className="r">{err(r.star.loss)}</td><td className="r">{num(r.members.find((m) => m.id === r.star.id)!.ms, 1)}</td></tr></tbody></table></div><p>The council changes {r.score} by {signed(g.gain)} against everyone (95% range {signed(g.low)} to {signed(g.high)}, {WORD[clear(g)]}), and is {times(r.everyone.ms / r.chosen.ms)} times as fast. Disagreement removes {pct(r.chosen.split.spread / r.chosen.split.members, 1)} of the average error of its members.</p><p>{(Object.keys(WAYS) as Way[]).map((w) => `${WAYS[w].name}: ${fix(r.ways.chosen[w].score)}`).join(', ')}.</p></section>
+        <section><h2>Does difference pay?</h2><p>{lesson(r)} Rank correlation between similarity and gain: {num(r.link.equal, 2).replace('-', '−')} for pairs of similar quality, {num(r.link.all, 2).replace('-', '−')} for all pairs.</p>{r.notes.length > 0 && <ul className="ticks">{r.notes.map((q) => <li key={q}>{q}</li>)}</ul>}</section></article></div>
+  )
+}
